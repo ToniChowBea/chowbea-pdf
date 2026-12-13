@@ -61,9 +61,16 @@ async def _stream_upload_to_disk(file: UploadFile, dest: Path) -> None:
 
 
 def _safe_name(filename: str | None, fallback: str) -> str:
-    """Reduce an uploaded filename to a safe basename for use on disk and in ZIPs."""
-    name = Path(filename or fallback).name
-    return name or fallback
+    """Reduce an uploaded filename to a safe basename for use on disk and in ZIPs.
+
+    Some clients send a full path, including Windows paths with backslashes, so
+    both separators are stripped. Names that reduce to "." or ".." fall back too,
+    since they are not usable as a download name or ZIP entry.
+    """
+    name = Path((filename or "").replace("\\", "/")).name
+    if name in ("", ".", ".."):
+        return fallback
+    return name
 
 
 async def _accept_job(
