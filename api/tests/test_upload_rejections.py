@@ -129,3 +129,65 @@ def test_merge_rejects_a_non_pdf_among_valid_files_with_400(
     assert "fake.pdf" in response.json()["detail"]
     assert "not a valid PDF" in response.json()["detail"]
     _assert_nothing_left(registry, fake_queue, temp_root)
+
+
+
+def _single_file_cases():
+    """Each single-file tool with the extra form fields it needs to pass validation."""
+    return [
+        pytest.param("/pdf/unlock", {"password": secrets.token_urlsafe(12)}, id="unlock"),
+        pytest.param("/pdf/lock", {"password": secrets.token_urlsafe(12)}, id="lock"),
+        pytest.param("/pdf/rotate", {"pages": '[{"index": 0, "rotation": 90}]'}, id="rotate"),
+        pytest.param("/pdf/split", {"parts": '[{"pages": [0]}]'}, id="split"),
+    ]
+
+
+@pytest.mark.parametrize(("path", "data"), _single_file_cases())
+def test_single_file_tools_reject_oversized_pdf_with_413(
+    client, registry, fake_queue, small_limit, temp_root, path, data
+):
+    response = client.post(
+        path,
+        files={"file": ("big.pdf", _oversized_pdf(), "application/pdf")},
+        data=data,
+    )
+    assert response.status_code == 413
+    assert "big.pdf" in response.json()["detail"]
+    assert "MB limit" in response.json()["detail"]
+    _assert_nothing_left(registry, fake_queue, temp_root)
+
+
+@pytest.mark.parametrize(("path", "data"), _single_file_cases())
+def test_single_file_tools_reject_non_pdf_with_400(
+    client, registry, fake_queue, temp_root, path, data
+):
+    response = client.post(
+        path,
+        files={"file": ("fake.pdf", b"PK\x03\x04 not a pdf", "application/pdf")},
+        data=data,
+    )
+    assert response.status_code == 400
+    assert "fake.pdf" in response.json()["detail"]
+    assert "not a valid PDF" in response.json()["detail"]
+    _assert_nothing_left(registry, fake_queue, temp_root)
+
+
+@pytest.mark.parametrize(
+    ("path", "data", "detail"),
+    [
+        pytest.param("/pdf/lock", {"password": ""}, "password is required", id="lock-no-password"),
+        pytest.param("/pdf/rotate", {"pages": "not json"}, "Invalid page list", id="rotate-bad-pages"),
+        pytest.param("/pdf/split", {"parts": "[]"}, "Invalid parts list", id="split-no-parts"),
+    ],
+)
+def test_bad_form_fields_are_rejected_before_anything_is_written(
+    client, registry, fake_queue, pdf_bytes, temp_root, path, data, detail
+):
+    response = client.post(
+        path,
+        files={"file": ("ok.pdf", pdf_bytes, "application/pdf")},
+        data=data,
+    )
+    assert response.status_code == 400
+    assert detail in response.json()["detail"]
+    _assert_nothing_left(registry, fake_queue, temp_root)
