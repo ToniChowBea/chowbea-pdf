@@ -7,11 +7,15 @@ const SUPPORTED_EXTENSIONS = [
 export const SUPPORTED_ACCEPT = SUPPORTED_EXTENSIONS.map((ext) => `.${ext}`).join(",")
 
 export function isSupportedFile(file: File): boolean {
-  const ext = file.name.toLowerCase().split(".").pop() ?? ""
+  const name = file.name.toLowerCase()
+  // A leading-dot name like ".pdf" has no stem, matching Python Path.suffix.
+  const dot = name.lastIndexOf(".")
+  if (dot <= 0) return false
+  const ext = name.slice(dot + 1)
   return SUPPORTED_EXTENSIONS.includes(ext)
 }
 
-/** True for the PDF files that five of the six tools exclusively accept. */
+/** True for the PDF files that six of the seven tools exclusively accept. */
 export function isPdfFile(file: File): boolean {
   return file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")
 }
