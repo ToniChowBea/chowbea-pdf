@@ -38,6 +38,17 @@ describe("filenames", () => {
   it("normalizes to .pdf and strips path junk", () => {
     expect(normalizePdfFilename("  Chapter 1  ")).toBe("Chapter 1.pdf")
     expect(normalizePdfFilename("a.pdf")).toBe("a.pdf")
+    expect(normalizePdfFilename("Chapter 1.pdf")).toBe("Chapter 1.pdf")
+    expect(normalizePdfFilename("folder/sub/Chapter 1")).toBe("Chapter 1.pdf")
+    expect(normalizePdfFilename("C:\\docs\\Chapter 1.pdf")).toBe("Chapter 1.pdf")
+    expect(normalizePdfFilename("../secret")).toBe("secret.pdf")
+    expect(normalizePdfFilename("../../a/b")).toBe("b.pdf")
+  })
+
+  it("falls back to document.pdf for empty or degenerate names", () => {
+    for (const name of ["", "   ", ".pdf", "  .PDF  ", ".", "..", "/", "\\", "dir/"]) {
+      expect(normalizePdfFilename(name)).toBe("document.pdf")
+    }
   })
 
   it("detects duplicate names case-insensitively", () => {

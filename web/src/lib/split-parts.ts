@@ -16,10 +16,22 @@ export function defaultPartFilenames(originalName: string, partCount: number): s
   return Array.from({ length: partCount }, (_, i) => `${stem}-${i + 1}.pdf`)
 }
 
-/** Trim and ensure a .pdf suffix. */
+/**
+ * Reduce a download name to a safe PDF basename.
+ *
+ * Windows backslashes are treated as path separators and only the final
+ * segment is kept, then whitespace is trimmed. The stem is inspected after
+ * stripping a trailing `.pdf` (case-insensitive); if that trimmed stem is
+ * empty, `"."`, or `".."`, the name falls back to `"document.pdf"`.
+ * Otherwise the result always ends with `.pdf`.
+ */
 export function normalizePdfFilename(name: string): string {
-  const trimmed = name.trim() || "document"
-  return trimmed.toLowerCase().endsWith(".pdf") ? trimmed : `${trimmed}.pdf`
+  // Keep only the last path segment so downloads and ZIP entries stay local.
+  const basename = (name.replaceAll("\\", "/").split("/").pop() ?? "").trim()
+  // Strip a trailing .pdf so degenerate stems like ".pdf" and ".." are rejected.
+  const stem = basename.replace(/\.pdf$/i, "").trim()
+  if (stem === "" || stem === "." || stem === "..") return "document.pdf"
+  return basename.toLowerCase().endsWith(".pdf") ? basename : `${basename}.pdf`
 }
 
 /** True when any two names collide ignoring case. */
