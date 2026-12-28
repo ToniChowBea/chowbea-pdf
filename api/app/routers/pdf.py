@@ -28,11 +28,13 @@ _MAX_UPLOAD_BYTES = settings.max_upload_mb * 1024 * 1024
 _CHUNK_SIZE = 1024 * 1024
 
 
-async def _stream_upload_to_disk(file: UploadFile, dest: Path) -> None:
+async def _stream_upload_to_disk(file: UploadFile, dest: Path, name: str) -> None:
     """Write an uploaded file to `dest` in chunks, validating it as a PDF.
 
     Enforces the PDF magic bytes and the size limit while streaming, so we never
     hold the whole file in memory and reject oversized uploads early.
+    Error messages use `name`, the sanitised basename, so a client path never
+    leaks into the API response.
     """
     size = 0
     is_first_chunk = True
@@ -45,19 +47,19 @@ async def _stream_upload_to_disk(file: UploadFile, dest: Path) -> None:
                 # PDFs always start with the '%PDF' magic bytes.
                 if not chunk.startswith(b"%PDF"):
                     raise HTTPException(
-                        status_code=400, detail=f"'{file.filename}' is not a valid PDF."
+                        status_code=400, detail=f"'{name}' is not a valid PDF."
                     )
                 is_first_chunk = False
             size += len(chunk)
             if size > _MAX_UPLOAD_BYTES:
                 raise HTTPException(
                     status_code=413,
-                    detail=f"'{file.filename}' exceeds the {settings.max_upload_mb} MB limit.",
+                    detail=f"'{name}' exceeds the {settings.max_upload_mb} MB limit.",
                 )
             out.write(chunk)
 
     if size == 0:
-        raise HTTPException(status_code=400, detail=f"'{file.filename}' is empty.")
+        raise HTTPException(status_code=400, detail=f"'{name}' is empty.")
 
 
 def _safe_name(filename: str | None, fallback: str) -> str:
@@ -131,8 +133,10 @@ async def compress(
         total_bytes = 0
         for index, file in enumerate(files):
             input_path = work_dir / f"input-{index}.pdf"
-            await _stream_upload_to_disk(file, input_path)
-            names.append(_safe_name(file.filename, f"document-{index + 1}.pdf"))
+            # Sanitise once so upload errors and job params share the same basename.
+            name = _safe_name(file.filename, f"document-{index + 1}.pdf")
+            await _stream_upload_to_disk(file, input_path, name)
+            names.append(name)
             total_bytes += input_path.stat().st_size
     except Exception:
         shutil.rmtree(work_dir, ignore_errors=True)
@@ -163,7 +167,9 @@ async def unlock(
     work_dir = Path(tempfile.mkdtemp(prefix="chowbea-unlock-"))
     try:
         input_path = work_dir / "input.pdf"
-        await _stream_upload_to_disk(file, input_path)
+        # Sanitise once so upload errors and job params share the same basename.
+        name = _safe_name(file.filename, "document.pdf")
+        await _stream_upload_to_disk(file, input_path, name)
         total_bytes = input_path.stat().st_size
     except Exception:
         shutil.rmtree(work_dir, ignore_errors=True)
@@ -175,7 +181,7 @@ async def unlock(
         workspace=work_dir,
         file_count=1,
         total_bytes=total_bytes,
-        params={"password": password, "name": _safe_name(file.filename, "document.pdf")},
+        params={"password": password, "name": name},
     )
 
 
@@ -204,7 +210,9 @@ async def lock(
     work_dir = Path(tempfile.mkdtemp(prefix="chowbea-lock-"))
     try:
         input_path = work_dir / "input.pdf"
-        await _stream_upload_to_disk(file, input_path)
+        # Sanitise once so upload errors and job params share the same basename.
+        name = _safe_name(file.filename, "document.pdf")
+        await _stream_upload_to_disk(file, input_path, name)
         total_bytes = input_path.stat().st_size
     except Exception:
         shutil.rmtree(work_dir, ignore_errors=True)
@@ -222,7 +230,7 @@ async def lock(
             "allow_copying": allow_copying,
             "allow_editing": allow_editing,
             "encryption": encryption.value,
-            "name": _safe_name(file.filename, "document.pdf"),
+            "name": name,
         },
     )
 
@@ -247,8 +255,10 @@ async def merge(
         total_bytes = 0
         for index, file in enumerate(files):
             input_path = work_dir / f"input-{index}.pdf"
-            await _stream_upload_to_disk(file, input_path)
-            names.append(_safe_name(file.filename, f"document-{index + 1}.pdf"))
+            # Sanitise once so upload errors and job params share the same basename.
+            name = _safe_name(file.filename, f"document-{index + 1}.pdf")
+            await _stream_upload_to_disk(file, input_path, name)
+            names.append(name)
             total_bytes += input_path.stat().st_size
     except Exception:
         shutil.rmtree(work_dir, ignore_errors=True)
@@ -341,7 +351,9 @@ async def rotate(
     work_dir = Path(tempfile.mkdtemp(prefix="chowbea-rotate-"))
     try:
         input_path = work_dir / "input.pdf"
-        await _stream_upload_to_disk(file, input_path)
+        # Sanitise once so upload errors and job params share the same basename.
+        name = _safe_name(file.filename, "document.pdf")
+        await _stream_upload_to_disk(file, input_path, name)
         total_bytes = input_path.stat().st_size
     except Exception:
         shutil.rmtree(work_dir, ignore_errors=True)
@@ -353,7 +365,7 @@ async def rotate(
         workspace=work_dir,
         file_count=1,
         total_bytes=total_bytes,
-        params={"name": _safe_name(file.filename, "document.pdf"), "pages": page_ops},
+        params={"name": name, "pages": page_ops},
     )
 
 
@@ -377,7 +389,9 @@ async def split(
     work_dir = Path(tempfile.mkdtemp(prefix="chowbea-split-"))
     try:
         input_path = work_dir / "input.pdf"
-        await _stream_upload_to_disk(file, input_path)
+        # Sanitise once so upload errors and job params share the same basename.
+        name = _safe_name(file.filename, "document.pdf")
+        await _stream_upload_to_disk(file, input_path, name)
         total_bytes = input_path.stat().st_size
     except Exception:
         shutil.rmtree(work_dir, ignore_errors=True)
@@ -390,7 +404,7 @@ async def split(
         file_count=1,
         total_bytes=total_bytes,
         params={
-            "name": _safe_name(file.filename, "document.pdf"),
+            "name": name,
             "parts": parsed_parts,
         },
     )

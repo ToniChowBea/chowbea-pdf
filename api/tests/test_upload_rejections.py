@@ -191,3 +191,68 @@ def test_bad_form_fields_are_rejected_before_anything_is_written(
     assert response.status_code == 400
     assert detail in response.json()["detail"]
     _assert_nothing_left(registry, fake_queue, temp_root)
+
+
+# Client-supplied names that include a directory prefix; errors must show only the basename.
+_WINDOWS_PATH_NAME = r"C:\Users\me\Documents\report.pdf"
+_DOTDOT_PATH_NAME = "../x/report.pdf"
+_PATH_FILENAMES = [
+    pytest.param(_WINDOWS_PATH_NAME, id="windows-path"),
+    pytest.param(_DOTDOT_PATH_NAME, id="dotdot-path"),
+]
+
+
+def _assert_detail_uses_basename_only(detail: str, filename: str) -> None:
+    """Error text names the file by basename and never echoes the client path."""
+    assert "report.pdf" in detail
+    assert filename not in detail
+    # Directory fragments from the Windows and ../ fixtures must not leak.
+    assert "Users" not in detail
+    assert "Documents" not in detail
+    assert "../" not in detail
+    assert "x/" not in detail
+
+
+@pytest.mark.parametrize("filename", _PATH_FILENAMES)
+def test_non_pdf_upload_error_uses_sanitised_basename(
+    client, registry, fake_queue, temp_root, filename
+):
+    response = client.post(
+        "/pdf/compress",
+        files=[("files", (filename, b"PK\x03\x04 not a pdf", "application/pdf"))],
+    )
+    assert response.status_code == 400
+    detail = response.json()["detail"]
+    assert "not a valid PDF" in detail
+    _assert_detail_uses_basename_only(detail, filename)
+    _assert_nothing_left(registry, fake_queue, temp_root)
+
+
+@pytest.mark.parametrize("filename", _PATH_FILENAMES)
+def test_empty_upload_error_uses_sanitised_basename(
+    client, registry, fake_queue, temp_root, filename
+):
+    response = client.post(
+        "/pdf/compress",
+        files=[("files", (filename, b"", "application/pdf"))],
+    )
+    assert response.status_code == 400
+    detail = response.json()["detail"]
+    assert "is empty" in detail
+    _assert_detail_uses_basename_only(detail, filename)
+    _assert_nothing_left(registry, fake_queue, temp_root)
+
+
+@pytest.mark.parametrize("filename", _PATH_FILENAMES)
+def test_oversized_upload_error_uses_sanitised_basename(
+    client, registry, fake_queue, small_limit, temp_root, filename
+):
+    response = client.post(
+        "/pdf/compress",
+        files=[("files", (filename, _oversized_pdf(), "application/pdf"))],
+    )
+    assert response.status_code == 413
+    detail = response.json()["detail"]
+    assert "MB limit" in detail
+    _assert_detail_uses_basename_only(detail, filename)
+    _assert_nothing_left(registry, fake_queue, temp_root)
